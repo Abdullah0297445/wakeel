@@ -1,0 +1,104 @@
+name: metabase
+
+services:
+  metabase:
+    image: metabase/metabase:v0.66.2
+    container_name: metabase
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      MB_DB_TYPE: postgres
+      MB_DB_HOST: metabase-postgres
+      MB_DB_PORT: 5432
+      MB_DB_DBNAME: metabase
+      MB_DB_USER: metabase
+      MB_DB_PASS: ${METABASE_POSTGRES_PASSWORD:?}
+
+      MB_ENCRYPTION_SECRET_KEY: ${METABASE_ENCRYPTION_SECRET_KEY:?}
+      MB_SESSION_SECRET_KEY: ${METABASE_SESSION_SECRET_KEY:?}
+
+      MB_AGGREGATED_QUERY_ROW_LIMIT: ${METABASE_AGGREGATED_QUERY_ROW_LIMIT:-10000}
+      MB_UNAGGREGATED_QUERY_ROW_LIMIT: ${METABASE_UNAGGREGATED_QUERY_ROW_LIMIT:-2000}
+
+      JAVA_TIMEZONE: ${TZ:-Etc/UTC}
+      TZ: ${TZ:-Etc/UTC}
+    volumes:
+      - /dev/urandom:/dev/random:ro
+      - plugins:/plugins
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "-I", "http://localhost:3000/api/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.metabase.rule=Host(`${METABASE_HOST:?}`)"
+      - "traefik.http.routers.metabase.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.metabase.tls.domains[0].main=${METABASE_CERTIFICATE:?}"
+      - "traefik.http.services.metabase.loadbalancer.server.port=3000"
+    networks:
+      - default
+      - wakeel_proxy
+      - wakeel_data
+
+  postgres:
+    image: postgres:18-trixie
+    container_name: metabase-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: metabase
+      POSTGRES_PASSWORD: ${METABASE_POSTGRES_PASSWORD:?}
+      POSTGRES_DB: metabase
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    shm_size: 256m
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "metabase", "-d", "metabase"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - default
+
+  dumper:
+    image: postgres:18-trixie
+    container_name: metabase-dumper
+    restart: unless-stopped
+    init: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint: ["dumper"]
+    environment:
+      PGHOST: postgres
+      PGUSER: metabase
+      PGPASSWORD: ${METABASE_POSTGRES_PASSWORD:?}
+      PGDATABASE: postgres
+      DUMPER_PRODUCT: metabase
+      DUMPER_ENGINE: postgres
+      DUMPER_HOURS: ${METABASE_DUMPER_HOURS:-24}
+    volumes:
+      - backups:/backups
+      - ../dumper/dumper:/usr/local/bin/dumper:ro
+    healthcheck:
+      test: ["CMD", "dumper", "health"]
+      interval: 10s
+      timeout: 5s
+      retries: 1
+
+volumes:
+  plugins: {}
+  postgres_data: {}
+  backups:
+    name: host_backups
+    external: true
+
+networks:
+  wakeel_proxy:
+    name: wakeel_proxy
+  wakeel_data:
+    name: wakeel_data

@@ -1,0 +1,61 @@
+#!/bin/sh
+set -eu
+export LC_ALL=C
+
+usage="usage: bin/up [PRODUCT...]"
+
+die() {
+	echo "up: $1" >&2
+	exit 1
+}
+
+[ -f dumper/dumper ] || die "run bin/up from the root of Wakeel."
+
+check_id() {
+	case $1 in
+	'' | [!a-z]* | *[!a-z0-9_]*) die "'$1' is not a product. $usage" ;;
+	esac
+	[ -f "$1/compose.yml" ] || die "there is no product called $1."
+	[ -f "$1/.env" ] || die "$1 has no .env. Copy $1/.env.example to $1/.env and fill it in first."
+}
+
+if [ $# -eq 0 ]; then
+	products=
+	for compose in archivist/compose.yml */compose.yml; do
+		[ -f "$compose" ] || continue
+		product=${compose%/compose.yml}
+		[ -f "$product/.env" ] || continue
+		case " $products " in
+		*" $product "*) ;;
+		*) products="$products $product" ;;
+		esac
+	done
+	[ -n "$products" ] || die "no product has a .env yet. Copy a product's .env.example to .env and fill it in."
+else
+	for product in "$@"; do
+		check_id "$product"
+	done
+	products=$*
+fi
+
+docker volume inspect host_backups >/dev/null 2>&1 || {
+	docker volume create host_backups >/dev/null
+	echo "up: made the volume host_backups"
+}
+
+failed=
+for product in $products; do
+	echo "up: $product"
+	(cd "$product" && docker compose up --detach --remove-orphans) || {
+		echo "up: $product did not start; docker compose -p $product logs says why" >&2
+		failed="$failed $product"
+	}
+done
+
+for product in $products; do
+	docker container inspect "$product-dumper" >/dev/null 2>&1 || continue
+	reason=$(docker exec "$product-dumper" dumper health 2>/dev/null) ||
+		echo "$product-dumper: ${reason:-does not answer yet; docker logs $product-dumper says why}"
+done
+
+[ -z "$failed" ] || die "these did not start:$failed"

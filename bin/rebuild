@@ -1,0 +1,200 @@
+#!/bin/sh
+set -eu
+export LC_ALL=C
+
+usage="usage: bin/rebuild PRODUCT [--run TIME | --snapshot ID] [--files]"
+
+die() {
+	echo "rebuild: $1" >&2
+	exit 1
+}
+
+product=
+run=
+named=
+snapshot=
+by_snapshot=
+files=
+count=0
+while [ $# -gt 0 ]; do
+	case $1 in
+	--run)
+		[ $# -ge 2 ] || die "--run needs the time of a run, such as 20260925T000000Z. $usage"
+		named=1
+		run=$2
+		shift
+		;;
+	--snapshot)
+		[ $# -ge 2 ] || die "--snapshot needs an ID. $usage"
+		by_snapshot=1
+		snapshot=$2
+		shift
+		;;
+	--files) files=1 ;;
+	-*) die "$1 is not an option. $usage" ;;
+	*)
+		product=$1
+		count=$((count + 1))
+		;;
+	esac
+	shift
+done
+[ "$count" -eq 1 ] || die "$usage"
+case $product in
+'') die "a product id is required. $usage" ;;
+[!a-z]* | *[!a-z0-9_]*) die "'$product' is not a product id. Use a-z, 0-9 and _, and start with a letter." ;;
+esac
+[ "${#product}" -le 63 ] || die "'$product' is longer than 63 characters."
+[ "$product" != restore ] || die "'restore' is the backup folder's own, not a product."
+[ -z "$named" ] || [ -z "$by_snapshot" ] ||
+	die "name the run by its time or by one of its snapshots, not both. $usage"
+if [ -n "$named" ]; then
+	case $run in
+	[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z) ;;
+	*) die "'$run' is not the time of a run, such as 20260925T000000Z." ;;
+	esac
+fi
+if [ -n "$by_snapshot" ]; then
+	case $snapshot in
+	'' | *[!0-9a-f]*) die "'$snapshot' is not a snapshot ID. docker exec archivist archivist runs $product lists them." ;;
+	esac
+fi
+
+archivist=${ARCHIVIST_CONTAINER:-archivist}
+dumper=$product-dumper
+docker exec "$archivist" true >/dev/null 2>&1 ||
+	die "cannot reach the archivist. In archivist/, run docker compose up -d."
+docker exec "$dumper" true >/dev/null 2>&1 ||
+	die "cannot reach $dumper. In $product/, run docker compose up -d postgres dumper."
+engine=$(docker exec "$dumper" sh -c 'echo "${DUMPER_ENGINE:-postgres}"')
+[ "$engine" = postgres ] || die "$dumper archives $engine, and bin/rebuild knows Postgres alone."
+
+sql() {
+	docker exec "$dumper" psql -v ON_ERROR_STOP=1 -X -tA "$@"
+}
+
+holding=$(sql -c "SELECT datname FROM pg_database WHERE datname NOT IN ('postgres', 'template0', 'template1', '$product') UNION ALL SELECT rolname FROM pg_roles WHERE rolname <> current_user AND rolname NOT LIKE 'pg\_%' ORDER BY 1") ||
+	die "$dumper cannot reach $product-postgres. In $product/, run docker compose up -d postgres dumper."
+if [ "$(sql -c "SELECT count(*) FROM pg_database WHERE datname = '$product'")" = 1 ]; then
+	tables=$(sql -d "$product" -c "SELECT '$product.' || n.nspname || '.' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r', 'p') AND n.nspname NOT IN ('pg_catalog', 'information_schema') ORDER BY 1")
+	holding=$(printf '%s\n%s\n' "$holding" "$tables" | sed '/^$/d')
+fi
+[ -z "$holding" ] ||
+	die "$product-postgres is not empty: it holds $(echo "$holding" | head -n 10 | tr '\n' ' ' | sed 's/ $//'). Nothing was changed. A rebuild fills an empty datastore on a new host; bin/restore brings the database back. On a new host, start only postgres and dumper before the rebuild, never the rest of $product."
+
+backups=$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/backups"}}{{.Name}}{{end}}{{end}}' "$dumper")
+image=$(docker inspect --format '{{.Config.Image}}' "$dumper")
+names=
+volumes=
+if [ -n "$files" ]; then
+	mounts=$(docker inspect --format '{{range .Mounts}}{{.Type}} {{.Destination}} {{.Name}}{{"\n"}}{{end}}' "$dumper" |
+		awk 'index($2, "/files/") == 1')
+	[ -n "$mounts" ] ||
+		die "$dumper mounts nothing under /files, so $product keeps no files to rebuild. Leave out --files."
+	while read -r type destination volume; do
+		name=${destination#/files/}
+		[ "$type" = volume ] ||
+			die "$dumper mounts a $type at $destination, and bin/rebuild rebuilds files into volumes alone."
+		[ -z "$(docker exec "$dumper" find "$destination" -mindepth 1 -maxdepth 1)" ] ||
+			die "the volume $volume, at $destination, is not empty. Nothing was changed. A rebuild fills empty volumes on a new host; bin/restore --files brings the files back."
+		names="$names $name"
+		volumes="$volumes $volume"
+		set -- "$@" --mount "type=volume,source=$volume,target=$destination"
+	done <<EOF
+$mounts
+EOF
+	names=${names# }
+fi
+
+runs=$(docker exec "$archivist" archivist runs "$product") ||
+	die "could not read the runs of $product in the bucket. Nothing was changed."
+[ -n "$runs" ] || die "the bucket holds no run of $product. Nothing was changed."
+listing=$(echo "$runs" | awk -v path="/$product/databases/" -v tar="/$product/files.tar" '
+	{ count[$1] += 0 }
+	index($3, path) == 1 { count[$1]++ }
+	$3 == tar { held[$1] = " and the files" }
+	END { for (run in count) printf "  %s  %d databases%s\n", run, count[run], held[run] }
+' | sort -r)
+if [ -n "$by_snapshot" ]; then
+	run=$(echo "$runs" | awk -v id="$snapshot" 'index($2, id) == 1 || index(id, $2) == 1 { print $1 }' | tail -n 1)
+	[ -n "$run" ] ||
+		die "the bucket holds no snapshot $snapshot of $product. Nothing was changed. The runs there are:
+$listing"
+	named=1
+fi
+if [ -z "$named" ]; then
+	! docker exec "$dumper" test -f "/backups/$product/last-run" ||
+		die "$dumper already has its intent on this host, so the newest run may be one it took of an empty $product-postgres. Nothing was changed. Name the run to rebuild from with --run. The runs there are:
+$listing"
+	run=$(echo "$runs" | tail -n 1 | cut -d ' ' -f 1)
+fi
+archives=$(echo "$runs" | awk -v run="$run" '$1 == run { print $2, $3 }')
+[ -n "$archives" ] ||
+	die "the bucket holds no run $run of $product. Nothing was changed. The runs there are:
+$listing"
+twice=$(echo "$archives" | cut -d ' ' -f 2 | sort | uniq -d | head -n 1)
+[ -z "$twice" ] ||
+	die "the run $run holds two archives of $twice: two hosts wrote into this bucket in the same second. One bucket takes one running host. Nothing was changed. Name another run with --run. The runs there are:
+$listing"
+globals=$(echo "$archives" | awk -v path="/$product/globals" 'index($2, path) == 1 { print $1, $2 }')
+databases=$(echo "$archives" | awk -v path="/$product/databases/" 'index($2, path) == 1 { print $1, $2 }' | sort -k 2)
+tar=$(echo "$archives" | awk -v path="/$product/files.tar" '$2 == path { print $1, $2 }')
+[ -n "$globals" ] ||
+	die "the run $run holds no globals, so its roles cannot come back. Nothing was changed. Name another run with --run. The runs there are:
+$listing"
+[ -n "$databases" ] ||
+	die "the run $run holds no database. Nothing was changed. Name another run with --run. The runs there are:
+$listing"
+[ -z "$files" ] || [ -n "$tar" ] ||
+	die "the run $run holds no files of $product. Nothing was changed. Name another run with --run, or leave out --files. The runs there are:
+$listing"
+said=$(echo "$databases" | sed 's|^.*/||; s|\.[a-z]*$||' | tr '\n' ' ' | sed 's/ $//')
+
+project=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}' "$dumper")
+start_again="Start again on an empty datastore: in $product/, run docker compose down, docker volume rm ${project:-$product}_postgres_data$volumes and docker compose up -d postgres dumper, then rebuild again."
+
+cleanup() {
+	docker exec "$dumper" rm -rf "/backups/restore/$product"
+}
+trap cleanup EXIT
+
+if [ -n "$files" ]; then
+	echo "Rebuilding $product from the run $run: the globals, the databases $said, and the files."
+else
+	echo "Rebuilding $product from the run $run: the globals, and the databases $said."
+fi
+docker exec "$archivist" archivist fetch "${globals#* }" "${globals%% *}" >/dev/null ||
+	die "the globals of the run $run did not come out of the bucket. Nothing was changed."
+if [ -n "$files" ]; then
+	docker exec "$archivist" archivist fetch "${tar#* }" "${tar%% *}" >/dev/null ||
+		die "the files of the run $run did not come out of the bucket. Nothing was changed."
+	held=$(docker exec "$dumper" tar -tf "/backups/restore/$product/files.tar") ||
+		die "the files of the run $run cannot be read. Nothing was changed."
+	for name in $names; do
+		echo "$held" | grep -qxF "./$name/" ||
+			die "the files of the run $run hold no folder $name, which $dumper mounts at /files/$name. Nothing was changed."
+	done
+fi
+docker exec "$dumper" dumper restore-globals ||
+	die "the globals of the run $run did not come back. $start_again"
+sql -c 'SELECT 1' >/dev/null 2>&1 ||
+	die "the globals are back, but the superuser's password in the archive is not the one in $product/.env that $dumper logs in with. No database was restored. $product/.env must hold the recovery key: put it there. $start_again"
+echo "$databases" | while read -r taken path; do
+	[ -n "$path" ] || continue
+	name=${path##*/}
+	name=${name%.*}
+	docker exec "$archivist" archivist fetch "$path" "$taken" >/dev/null ||
+		die "the archive of $name did not come out of the bucket, so $product is half rebuilt. $start_again"
+	docker exec "$dumper" dumper restore "$name" ||
+		die "the archive of $name did not come back, so $product is half rebuilt. $start_again"
+	echo "The database $name is back."
+done
+if [ -n "$files" ]; then
+	# shellcheck disable=SC2046
+	docker run --rm --network none --entrypoint tar \
+		--mount "type=volume,source=$backups,target=/backups,readonly" "$@" \
+		"$image" -C /files --numeric-owner -xpf "/backups/restore/$product/files.tar" $(echo " $names" | sed 's| | ./|g') ||
+		die "the files did not come back, so $product is half rebuilt. $start_again"
+	echo "The files are back."
+fi
+echo "$product is rebuilt from the run $run. Start the rest of it: in $product/, run docker compose up -d."

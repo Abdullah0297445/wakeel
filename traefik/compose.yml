@@ -1,0 +1,41 @@
+name: traefik
+
+services:
+  traefik:
+    image: traefik:v3.8.3
+    container_name: traefik
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      AWS_ACCESS_KEY_ID: ${TRAEFIK_AWS_ACCESS_KEY_ID:?}
+      AWS_SECRET_ACCESS_KEY: ${TRAEFIK_AWS_SECRET_ACCESS_KEY:?}
+      AWS_REGION: ${TRAEFIK_AWS_REGION:?}
+    volumes:
+      - ./traefik.yml:/etc/traefik/traefik.yml:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - certificates:/certificates
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.dashboard.rule=Host(`${TRAEFIK_HOST:?}`)"
+      - "traefik.http.routers.dashboard.service=api@internal"
+      - "traefik.http.routers.dashboard.middlewares=dashboard-auth"
+      - "traefik.http.routers.dashboard.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.dashboard.tls.domains[0].main=${TRAEFIK_CERTIFICATE:?}"
+      - "traefik.http.middlewares.dashboard-auth.basicauth.users=${TRAEFIK_DASHBOARD_USERS:?}"
+    networks:
+      - wakeel_proxy
+
+volumes:
+  certificates: {}
+
+networks:
+  wakeel_proxy:
+    name: wakeel_proxy

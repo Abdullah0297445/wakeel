@@ -1,0 +1,126 @@
+name: kaneo
+
+services:
+  kaneo:
+    image: ghcr.io/usekaneo/kaneo:2.53.0
+    container_name: kaneo
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      KANEO_CLIENT_URL: https://${KANEO_HOST:?}
+      TRUSTED_PROXIES: "127.0.0.0/8,::1/128${KANEO_PROXY_SUBNET:+,${KANEO_PROXY_SUBNET}}"
+
+      POSTGRES_HOST: kaneo-postgres
+      POSTGRES_USER: kaneo
+      POSTGRES_DB: kaneo
+      POSTGRES_PASSWORD: ${KANEO_POSTGRES_PASSWORD:?}
+
+      AUTH_SECRET: ${KANEO_AUTH_SECRET:?}
+      NOTIFICATION_SECRET_ENCRYPTION_KEY: ${KANEO_NOTIFICATION_KEY:?}
+
+      DISABLE_REGISTRATION: ${KANEO_DISABLE_REGISTRATION:-true}
+      DISABLE_PASSWORD_REGISTRATION: ${KANEO_DISABLE_PASSWORD_REGISTRATION:-false}
+      DISABLE_LOGIN_FORM: ${KANEO_DISABLE_LOGIN_FORM:-false}
+      DISABLE_EMAIL_OTP_SIGN_IN: ${KANEO_DISABLE_EMAIL_OTP_SIGN_IN:-true}
+      DISABLE_GUEST_ACCESS: "true"
+      DISABLE_WORKSPACE_CREATION: ${KANEO_DISABLE_WORKSPACE_CREATION:-true}
+
+      CUSTOM_OAUTH_CLIENT_ID: ${KANEO_OIDC_CLIENT_ID:-}
+      CUSTOM_OAUTH_CLIENT_SECRET: ${KANEO_OIDC_CLIENT_SECRET:-}
+      CUSTOM_OAUTH_DISCOVERY_URL: ${KANEO_OIDC_DISCOVERY_URL:-}
+      CUSTOM_OAUTH_NAME: ${KANEO_OIDC_NAME:-SSO}
+      CUSTOM_OAUTH_SCOPES: openid,profile,email
+      GITHUB_OAUTH_CLIENT_ID: ${KANEO_GITHUB_CLIENT_ID:-}
+      GITHUB_OAUTH_CLIENT_SECRET: ${KANEO_GITHUB_CLIENT_SECRET:-}
+
+      SMTP_HOST: ${KANEO_SMTP_HOST:-}
+      SMTP_PORT: ${KANEO_SMTP_PORT:-587}
+      SMTP_SECURE: ${KANEO_SMTP_SECURE:-false}
+      SMTP_USER: ${KANEO_SMTP_USER:-}
+      SMTP_PASSWORD: ${KANEO_SMTP_PASSWORD:-}
+      SMTP_FROM: ${KANEO_SMTP_FROM:-}
+
+      S3_ENDPOINT: ${KANEO_S3_ENDPOINT:-}
+      S3_BUCKET: ${KANEO_S3_BUCKET:-}
+      S3_REGION: ${KANEO_S3_REGION:-us-east-1}
+      S3_ACCESS_KEY_ID: ${KANEO_S3_ACCESS_KEY_ID:-}
+      S3_SECRET_ACCESS_KEY: ${KANEO_S3_SECRET_ACCESS_KEY:-}
+      S3_FORCE_PATH_STYLE: ${KANEO_S3_FORCE_PATH_STYLE:-true}
+
+      TZ: ${TZ:-Etc/UTC}
+    healthcheck:
+      test: ["CMD", "wget", "-Y", "off", "-q", "--spider", "http://127.0.0.1:5173/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.kaneo.rule=Host(`${KANEO_HOST:?}`)"
+      - "traefik.http.routers.kaneo.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.kaneo.tls.domains[0].main=${KANEO_CERTIFICATE:?}"
+      - "traefik.http.services.kaneo.loadbalancer.server.port=5173"
+    networks:
+      - default
+      - wakeel_proxy
+
+  postgres:
+    image: postgres:18-trixie
+    container_name: kaneo-postgres
+    restart: unless-stopped
+    shm_size: 256m
+    environment:
+      POSTGRES_USER: kaneo
+      POSTGRES_DB: kaneo
+      POSTGRES_PASSWORD: ${KANEO_POSTGRES_PASSWORD:?}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "kaneo", "-d", "kaneo"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - default
+      - wakeel_data
+
+  dumper:
+    image: postgres:18-trixie
+    container_name: kaneo-dumper
+    restart: unless-stopped
+    init: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint: ["dumper"]
+    environment:
+      PGHOST: postgres
+      PGUSER: kaneo
+      PGPASSWORD: ${KANEO_POSTGRES_PASSWORD:?}
+      PGDATABASE: postgres
+      DUMPER_PRODUCT: kaneo
+      DUMPER_ENGINE: postgres
+      DUMPER_HOURS: ${KANEO_DUMPER_HOURS:-24}
+    volumes:
+      - backups:/backups
+      - ../dumper/dumper:/usr/local/bin/dumper:ro
+    healthcheck:
+      test: ["CMD", "dumper", "health"]
+      interval: 10s
+      timeout: 5s
+      retries: 1
+
+volumes:
+  postgres_data: {}
+  backups:
+    name: host_backups
+    external: true
+
+networks:
+  wakeel_proxy:
+    name: wakeel_proxy
+  wakeel_data:
+    name: wakeel_data

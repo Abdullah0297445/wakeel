@@ -1,0 +1,134 @@
+name: outline
+
+services:
+  outline:
+    image: docker.getoutline.com/outlinewiki/outline:1.13.0
+    container_name: outline
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      URL: https://${OUTLINE_HOST:?}
+
+      SECRET_KEY: ${OUTLINE_SECRET_KEY:?}
+      UTILS_SECRET: ${OUTLINE_UTILS_SECRET:?}
+
+      DATABASE_URL: postgres://outline:${OUTLINE_POSTGRES_PASSWORD:?}@outline-postgres:5432/outline
+      PGSSLMODE: disable
+      REDIS_URL: redis://:${OUTLINE_REDIS_PASSWORD:?}@outline-redis:6379
+
+      SERVICES: collaboration,websockets,worker,web,cron
+      TZ: ${TZ:-Etc/UTC}
+
+      FILE_STORAGE: local
+      FILE_STORAGE_UPLOAD_MAX_SIZE: ${OUTLINE_UPLOAD_MAX_SIZE:-262144000}
+
+      AZURE_CLIENT_ID: ${OUTLINE_AZURE_CLIENT_ID:-}
+      AZURE_CLIENT_SECRET: ${OUTLINE_AZURE_CLIENT_SECRET:-}
+      AZURE_TENANT_ID: ${OUTLINE_AZURE_TENANT_ID:-}
+
+      SMTP_HOST: ${OUTLINE_SMTP_HOST:-}
+      SMTP_PORT: ${OUTLINE_SMTP_PORT:-587}
+      SMTP_SECURE: ${OUTLINE_SMTP_SECURE:-false}
+      SMTP_USERNAME: ${OUTLINE_SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${OUTLINE_SMTP_PASSWORD:-}
+      SMTP_FROM_EMAIL: ${OUTLINE_SMTP_FROM_EMAIL:-}
+
+      ENABLE_UPDATES: ${OUTLINE_ENABLE_UPDATES:-true}
+    volumes:
+      - attachments:/var/lib/outline/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/_health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.outline.rule=Host(`${OUTLINE_HOST:?}`)"
+      - "traefik.http.routers.outline.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.outline.tls.domains[0].main=${OUTLINE_CERTIFICATE:?}"
+      - "traefik.http.services.outline.loadbalancer.server.port=3000"
+    networks:
+      - default
+      - wakeel_proxy
+
+  postgres:
+    image: postgres:18-trixie
+    container_name: outline-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: outline
+      POSTGRES_PASSWORD: ${OUTLINE_POSTGRES_PASSWORD:?}
+      POSTGRES_DB: outline
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    shm_size: 256m
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "outline", "-d", "outline"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - default
+      - wakeel_data
+
+  redis:
+    image: redis:8-alpine
+    container_name: outline-redis
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${OUTLINE_REDIS_PASSWORD:?}", "--maxmemory-policy", "noeviction", "--appendonly", "yes"]
+    environment:
+      REDISCLI_AUTH: ${OUTLINE_REDIS_PASSWORD:?}
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  dumper:
+    image: postgres:18-trixie
+    container_name: outline-dumper
+    restart: unless-stopped
+    init: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint: ["dumper"]
+    environment:
+      PGHOST: postgres
+      PGUSER: outline
+      PGPASSWORD: ${OUTLINE_POSTGRES_PASSWORD:?}
+      PGDATABASE: postgres
+      DUMPER_PRODUCT: outline
+      DUMPER_ENGINE: postgres
+      DUMPER_HOURS: ${OUTLINE_DUMPER_HOURS:-24}
+    volumes:
+      - backups:/backups
+      - ../dumper/dumper:/usr/local/bin/dumper:ro
+      - attachments:/files/attachments:ro
+    healthcheck:
+      test: ["CMD", "dumper", "health"]
+      interval: 10s
+      timeout: 5s
+      retries: 1
+
+volumes:
+  postgres_data: {}
+  attachments: {}
+  redis_data: {}
+  backups:
+    name: host_backups
+    external: true
+
+networks:
+  wakeel_proxy:
+    name: wakeel_proxy
+  wakeel_data:
+    name: wakeel_data

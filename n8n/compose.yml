@@ -1,0 +1,149 @@
+name: n8n
+
+services:
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:3.6.8
+    container_name: n8n
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_TYPE: postgresdb
+      DB_POSTGRESDB_HOST: postgres
+      DB_POSTGRESDB_DATABASE: n8n
+      DB_POSTGRESDB_USER: n8n
+      DB_POSTGRESDB_PASSWORD: ${N8N_POSTGRES_PASSWORD:?}
+
+      N8N_HOST: ${N8N_HOST:?}
+      N8N_PROTOCOL: https
+      N8N_WEBHOOK_URL: https://${N8N_HOST:?}/
+      N8N_EDITOR_BASE_URL: https://${N8N_HOST:?}/
+      N8N_PROXY_HOPS: 1
+      N8N_LISTEN_ADDRESS: 0.0.0.0
+
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?}
+
+      N8N_RUNNERS_MODE: external
+      N8N_RUNNERS_AUTH_TOKEN: ${N8N_RUNNERS_AUTH_TOKEN:?}
+      N8N_RUNNERS_BROKER_LISTEN_ADDRESS: 0.0.0.0
+
+      N8N_DEFAULT_BINARY_DATA_MODE: filesystem
+      N8N_EXECUTION_DATA_STORAGE_MODE: database
+      EXECUTIONS_DATA_PRUNE: true
+      EXECUTIONS_DATA_MAX_AGE: 168
+      EXECUTIONS_DATA_PRUNE_MAX_COUNT: 2000
+      N8N_REINSTALL_MISSING_PACKAGES: true
+
+      GENERIC_TIMEZONE: ${TZ:-Etc/UTC}
+      TZ: ${TZ:-Etc/UTC}
+    volumes:
+      - data:/home/node/.n8n
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "require('http').get('http://127.0.0.1:5678/healthz/readiness',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.n8n.rule=Host(`${N8N_HOST:?}`)"
+      - "traefik.http.routers.n8n.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.n8n.tls.domains[0].main=${N8N_CERTIFICATE:?}"
+      - "traefik.http.services.n8n.loadbalancer.server.port=5678"
+    networks:
+      - default
+      - wakeel_proxy
+
+  n8n-runners:
+    image: docker.io/n8nio/runners:3.6.8
+    container_name: n8n-runners
+    restart: unless-stopped
+    depends_on:
+      n8n:
+        condition: service_healthy
+    environment:
+      N8N_RUNNERS_TASK_BROKER_URI: http://n8n:5679
+      N8N_RUNNERS_AUTH_TOKEN: ${N8N_RUNNERS_AUTH_TOKEN:?}
+      GENERIC_TIMEZONE: ${TZ:-Etc/UTC}
+      TZ: ${TZ:-Etc/UTC}
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "require('http').get('http://127.0.0.1:5680/healthz',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    networks:
+      - default
+
+  postgres:
+    image: postgres:18-trixie
+    container_name: n8n-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: n8n
+      POSTGRES_PASSWORD: ${N8N_POSTGRES_PASSWORD:?}
+      POSTGRES_DB: n8n
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    shm_size: 256m
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "n8n", "-d", "n8n"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - default
+      - wakeel_data
+
+  dumper:
+    image: postgres:18-trixie
+    container_name: n8n-dumper
+    restart: unless-stopped
+    init: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint: ["dumper"]
+    environment:
+      PGHOST: postgres
+      PGUSER: n8n
+      PGPASSWORD: ${N8N_POSTGRES_PASSWORD:?}
+      PGDATABASE: postgres
+      DUMPER_PRODUCT: n8n
+      DUMPER_ENGINE: postgres
+      DUMPER_HOURS: ${N8N_DUMPER_HOURS:-24}
+    volumes:
+      - backups:/backups
+      - ../dumper/dumper:/usr/local/bin/dumper:ro
+    healthcheck:
+      test: ["CMD", "dumper", "health"]
+      interval: 10s
+      timeout: 5s
+      retries: 1
+
+volumes:
+  data: {}
+  postgres_data: {}
+  backups:
+    name: host_backups
+    external: true
+
+networks:
+  wakeel_proxy:
+    name: wakeel_proxy
+  wakeel_data:
+    name: wakeel_data
