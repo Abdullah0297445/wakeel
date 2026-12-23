@@ -13,6 +13,7 @@ hold the record, Claude does the thinking.
 | Product | Its job | Hostname | Version | Licence | Folder |
 |---|---|---|---|---|---|
 | [Traefik](https://traefik.io) | HTTPS for every hostname, and a dashboard of its routes | `proxy.` | v3.8.3 | MIT | [traefik/](traefik/) |
+| [Infisical](https://infisical.com) | Every other product's secrets and settings | `secrets.` | v0.167.29 | MIT | [infisical/](infisical/) |
 | [Kaneo](https://kaneo.app) | Tasks, boards, custom fields, Gantt, time logs | `tasks.` | 2.53.0 | MIT | [kaneo/](kaneo/) |
 | [Outline](https://www.getoutline.com) | Docs, SOPs, handbooks | `docs.` | 1.13.0 | BSL 1.1 | [outline/](outline/) |
 | [Twenty](https://twenty.com) | Clients, leads, deals | `crm.` | v2.74.0 | AGPL-3.0 | [twenty/](twenty/) |
@@ -33,6 +34,7 @@ here.
 flowchart LR
   subgraph wakeel["Wakeel: one compose project per folder"]
     proxy["traefik"]
+    infisical["infisical + postgres + redis + dump"]
     kaneo["kaneo + postgres + dump"]
     outline["outline + postgres + redis + dump"]
     twenty["twenty + worker + postgres + redis + dump"]
@@ -41,9 +43,9 @@ flowchart LR
     backup["backup"]
   end
   bucket[("S3 bucket, restic repository")]
-  proxy -- wakeel_proxy --> kaneo & outline & twenty & n8n & metabase
+  proxy -- wakeel_proxy --> infisical & kaneo & outline & twenty & n8n & metabase
   kaneo & outline & twenty & n8n -. "wakeel_data, read only" .-> metabase
-  kaneo & outline & twenty & n8n & metabase -- "dumps and files" --> backup
+  infisical & kaneo & outline & twenty & n8n & metabase -- "dumps and files" --> backup
   backup --> bucket
 ```
 
@@ -61,29 +63,92 @@ Three rules hold it together:
 
 - Docker Engine with the compose plugin.
 - Ports 80 and 443 open to the internet, for traefik.
-- A DNS record for each hostname you switch on.
+- A DNS record for each hostname you use.
 - **Each domain as a Route53 hosted zone**, and an AWS access key that can change its records.
   Traefik proves each hostname there to Let's Encrypt.
 - For backups: an S3 bucket and an access key for it, as [Backups](#backups) sets out.
 
-## Running it
+There are two ways to run wakeel. Both read the same `.env` files; what differs is who writes them.
 
-1. Clone the repo.
-2. **Switch a product on by writing its `.env`**: `cp kaneo/.env.example kaneo/.env`, then fill it
-   in. Make each secret with `openssl rand -hex 32`. A folder with no `.env` stays off.
-   - Each product's `_CERTIFICATE` names the certificate its hostname is served with:
-     `*.example.com` shares one with every hostname under that domain, and the hostname itself
-     gets one of its own.
-   - Traefik's dashboard login is the line `docker run --rm httpd:2.4-alpine htpasswd -nbB admin
-     <password>` prints, in `TRAEFIK_DASHBOARD_USERS` between single quotes.
-   - Leave `KANEO_PROXY_SUBNET` empty for `bin/up`, which looks it up. If you start Kaneo without
-     `bin/up`, set it to the subnet `docker network inspect wakeel_proxy` shows, or Kaneo records
-     traefik's address as every visitor's.
-3. `bin/up` starts every product that has a `.env`, traefik first. `bin/up kaneo outline` starts
-   only those; Kaneo needs traefik to have started once.
-4. **Sign in to each product the moment it is healthy.** Until the first account exists, whoever
-   reaches the hostname first becomes its admin.
-5. `docker compose ps`, in a product's folder, shows its containers and their health.
+| | You run | Who writes each `.env` |
+|---|---|---|
+| [One product on its own](#one-product-on-its-own) | `docker compose up -d` in its folder | You |
+| [Everything, with bin/up](#everything-with-binup) | `bin/up` | `bin/up`, from Infisical and AWS Parameter Store |
+
+Either way, **sign in to each product the moment it is healthy.** Until the first account exists,
+whoever reaches the hostname first becomes its admin.
+
+## One product on its own
+
+This is Kaneo. Every folder with a `compose.yml` works the same way, and none needs another running,
+except that a hostname answers only while traefik is up.
+
+```sh
+cd kaneo
+cp .env.example .env
+docker compose up -d
+docker compose ps
+```
+
+Fill in `.env` before the third line:
+
+- Make each secret with `openssl rand -hex 32`, except `INFISICAL_ENCRYPTION_KEY`, which needs
+  `openssl rand -base64 32`.
+- Each product's `_CERTIFICATE` names the certificate its hostname is served with: `*.example.com`
+  shares one with every hostname under that domain, and the hostname itself gets one of its own.
+- Traefik's dashboard login is the line `docker run --rm httpd:2.4-alpine htpasswd -nbB admin
+  <password>` prints, in `TRAEFIK_DASHBOARD_USERS` between single quotes.
+- Set `KANEO_PROXY_SUBNET` to the subnet `docker network inspect wakeel_proxy` shows, or Kaneo
+  records traefik's address as every visitor's.
+
+## Everything, with bin/up
+
+`bin/up` writes every product's `.env`, then starts the product. Run it again after any change: only
+the containers whose values changed are replaced.
+
+| Products | Where `bin/up` reads their values |
+|---|---|
+| Traefik, Infisical, backup | AWS Parameter Store, one parameter per value, at `/wakeel/<folder>/<NAME>` |
+| Every other product | Its own Infisical project |
+
+It replaces each `.env` whole. If you filled one in by hand, copy its values to where `bin/up` reads
+them first.
+
+### The first run
+
+1. **Make an AWS user** with this policy, and put its key in `~/.aws/credentials`. It is the only
+   secret you put on the machine by hand.
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {"Effect": "Allow", "Action": ["ssm:GetParameter", "ssm:GetParametersByPath"], "Resource": "arn:aws:ssm:*:*:parameter/wakeel/*"}
+     ]
+   }
+   ```
+
+   ```ini
+   [wakeel]
+   aws_access_key_id = change-me
+   aws_secret_access_key = change-me
+   region = us-east-1
+   ```
+
+2. **Fill Parameter Store**, as `SecureString`, with every value in the `.env.example` of
+   `traefik/`, `infisical/` and `backup/`: `/wakeel/traefik/TRAEFIK_HOST`, and so on. Write each
+   value bare, with no quotes round it, and leave out the ones that stay empty.
+3. **Run `bin/up`.** It starts those three, then stops because it has no Infisical login yet.
+4. **Sign up in Infisical**, and make one project for each other product:
+   - In the project's settings, set its slug to the folder's name, such as `kaneo`. Infisical adds
+     random letters to the slug it picks.
+   - In the `prod` environment, add every value in the folder's `.env.example`, under the same name.
+     You can paste them all at once. Leave out `KANEO_PROXY_SUBNET`, which `bin/up` looks up.
+5. **Make `bin/up`'s login**: a machine identity with Universal Auth and no organization access,
+   added to each project as a Viewer. Store its client ID and a client secret in Parameter Store as
+   `/wakeel/bin/INFISICAL_CLIENT_ID` and `/wakeel/bin/INFISICAL_CLIENT_SECRET`.
+6. **Run `bin/up` again.** A product with no Infisical project is skipped, and `bin/up` ends by
+   naming it.
 
 ## Claude at the centre
 
@@ -109,10 +174,11 @@ internet.
 
 The products run as they are, but a few choices are the owner's:
 
-- **Keep a copy of every `.env` somewhere safe.** Wakeel has no secrets manager. A rebuild needs
-  each product's Postgres password, and every encryption key (`OUTLINE_SECRET_KEY`,
-  `TWENTY_ENCRYPTION_KEY`, `N8N_ENCRYPTION_KEY`, `METABASE_ENCRYPTION_SECRET_KEY`,
-  `KANEO_NOTIFICATION_KEY`) is a one-way door: lose it and what it encrypted is gone.
+- **Keep the encryption keys.** `INFISICAL_ENCRYPTION_KEY`, `OUTLINE_SECRET_KEY`,
+  `TWENTY_ENCRYPTION_KEY`, `N8N_ENCRYPTION_KEY`, `METABASE_ENCRYPTION_SECRET_KEY` and
+  `KANEO_NOTIFICATION_KEY` are one-way doors: lose one and what it encrypted is gone. With `bin/up`,
+  Parameter Store holds Infisical's, and Infisical, backed up like every product, holds the rest.
+  Without it, keep a copy of every `.env` somewhere safe.
 - **Email.** Every product signs in to SMTP with a username and password, so check that
   your provider allows it. Microsoft 365, for one, is switching it off by default for existing
   tenants from the end of 2026, and needs a relay connector instead. Outline and Kaneo sign people
@@ -156,7 +222,7 @@ name. It can add backups but delete nothing except restic's own locks:
 ```
 
 `BACKUP_PASSWORD` encrypts the backups. Without it nobody can read them, so keep a copy off the
-machine. The first backup makes the repository in the bucket.
+machine; with `bin/up`, Parameter Store is that copy. The first backup makes the repository in the bucket.
 
 ### Backing up now
 
@@ -203,23 +269,26 @@ This restores n8n. For another product, use its folder's name in place of `n8n`.
    docker compose up -d
    ```
 
-The database password comes back too, so `n8n/.env` must hold the one from the time of the dump.
+The database password comes back too, so `n8n/.env` must hold the one from the time of the dump. So
+must each encryption key.
 
 ## Upgrading
 
 Every application image carries an exact version, because each product migrates its schema as it
 starts and most migrations have no way back. To upgrade one product: read its release notes,
-[back up now](#backing-up-now), change the tag in its `compose.yml`, and `bin/up <product>`.
+[back up now](#backing-up-now), change the tag in its `compose.yml`, and
+run `docker compose up -d` in its folder.
 
 ## Layout
 
 ```
 wakeel/
   traefik/                                 the web proxy: compose.yml, traefik.yml, .env.example
+  infisical/                               the secrets manager: compose.yml, .env.example
   kaneo/ outline/ twenty/ n8n/ metabase/   one product each: compose.yml, .env.example
   backup/                                  sends every product's dumps and files to S3: compose.yml, profiles.yaml, .env.example
   activitywatch/                           installers for laptops, not a compose project
-  bin/up                                   starts every product that has a .env
+  bin/up                                   fills every .env and starts every product
 ```
 
 ## Licence
