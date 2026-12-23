@@ -105,8 +105,12 @@ using it:
 | Kaneo | `https://tasks.example.com/api/mcp` | OAuth, per person |
 | Outline | `https://docs.example.com/mcp` | OAuth per person, or an API key |
 | Twenty | `https://crm.example.com/mcp` | OAuth per person, or an API key |
+| n8n | `https://flows.example.com/mcp-server/http` | OAuth per person, or an API key |
 | Metabase | `https://data.example.com/api/metabase-mcp` | OAuth, per person |
 | ActivityWatch | a local MCP server on each laptop | none: it never leaves the laptop |
+
+n8n's is off until an owner or admin turns it on, at **Instance settings > Instance-level MCP**. Then
+enable each workflow that Claude may run or edit.
 
 Claude on the web connects from Anthropic's cloud, so these hostnames must be reachable from the
 internet.
