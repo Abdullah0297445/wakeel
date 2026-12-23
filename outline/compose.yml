@@ -106,6 +106,8 @@ services:
       POSTGRES_DB: postgres
       POSTGRES_CLUSTER: "TRUE"
       POSTGRES_EXTRA_OPTS: ""
+      WEBHOOK_POST_BACKUP_URL: "${HEALTHCHECKS_PING_URL:-**None**}${HEALTHCHECKS_PING_URL:+/outline-dump?create=1}"
+      WEBHOOK_ERROR_URL: "${HEALTHCHECKS_PING_URL:-**None**}${HEALTHCHECKS_PING_URL:+/outline-dump/fail?create=1}"
     volumes:
       - dumps:/backups
 
