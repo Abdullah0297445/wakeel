@@ -9,7 +9,7 @@ die() {
 	exit 1
 }
 
-[ -f dumper/dumper ] || die "run bin/up from the root of Wakeel."
+[ -f traefik/compose.yml ] || die "run bin/up from the root of Wakeel."
 
 check_id() {
 	case $1 in
@@ -30,7 +30,7 @@ start() {
 
 if [ $# -eq 0 ]; then
 	products=
-	for compose in traefik/compose.yml archivist/compose.yml */compose.yml; do
+	for compose in traefik/compose.yml */compose.yml; do
 		[ -f "$compose" ] || continue
 		product=${compose%/compose.yml}
 		[ -f "$product/.env" ] || continue
@@ -47,11 +47,6 @@ else
 	products=$*
 fi
 
-docker volume inspect host_backups >/dev/null 2>&1 || {
-	docker volume create host_backups >/dev/null
-	echo "up: made the volume host_backups"
-}
-
 failed=
 for product in $products; do
 	echo "up: $product"
@@ -59,12 +54,6 @@ for product in $products; do
 		echo "up: $product did not start; docker compose -p $product logs says why" >&2
 		failed="$failed $product"
 	}
-done
-
-for product in $products; do
-	docker container inspect "$product-dumper" >/dev/null 2>&1 || continue
-	reason=$(docker exec "$product-dumper" dumper health 2>/dev/null) ||
-		echo "$product-dumper: ${reason:-does not answer yet; docker logs $product-dumper says why}"
 done
 
 [ -z "$failed" ] || die "these did not start:$failed"

@@ -1,0 +1,9 @@
+global:
+  scheduler: crond
+
+default:
+  initialize: true
+  backup:
+    source: /apps
+    schedule: "01:00"
+    schedule-permission: system

@@ -1,0 +1,48 @@
+name: backup
+
+services:
+  backup:
+    image: creativeprojects/resticprofile:0.35.0
+    container_name: backup
+    hostname: backup
+    restart: unless-stopped
+    init: true
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["resticprofile schedule --all && exec crond -f"]
+    environment:
+      RESTIC_REPOSITORY: ${BACKUP_REPOSITORY:?}
+      RESTIC_PASSWORD: ${BACKUP_PASSWORD:?}
+      AWS_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY_ID:?}
+      AWS_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_ACCESS_KEY:?}
+      AWS_DEFAULT_REGION: ${BACKUP_S3_REGION:?}
+    volumes:
+      - ./profiles.yaml:/resticprofile/profiles.yaml:ro
+      - infisical_dumps:/apps/infisical/dumps
+      - kaneo_dumps:/apps/kaneo/dumps
+      - metabase_dumps:/apps/metabase/dumps
+      - n8n_data:/apps/n8n/data
+      - n8n_dumps:/apps/n8n/dumps
+      - outline_attachments:/apps/outline/attachments
+      - outline_dumps:/apps/outline/dumps
+      - twenty_dumps:/apps/twenty/dumps
+      - twenty_uploads:/apps/twenty/uploads
+
+volumes:
+  infisical_dumps:
+    name: infisical_dumps
+  kaneo_dumps:
+    name: kaneo_dumps
+  metabase_dumps:
+    name: metabase_dumps
+  n8n_data:
+    name: n8n_data
+  n8n_dumps:
+    name: n8n_dumps
+  outline_attachments:
+    name: outline_attachments
+  outline_dumps:
+    name: outline_dumps
+  twenty_dumps:
+    name: twenty_dumps
+  twenty_uploads:
+    name: twenty_uploads

@@ -131,40 +131,28 @@ services:
       timeout: 5s
       retries: 5
 
-  dumper:
-    image: postgres:18-trixie
-    container_name: twenty-dumper
+  dump:
+    image: prodrigestivill/postgres-backup-local:18-alpine
+    container_name: twenty-dump
     restart: unless-stopped
-    init: true
     depends_on:
       postgres:
         condition: service_healthy
-    entrypoint: ["dumper"]
     environment:
-      PGHOST: postgres
-      PGUSER: twenty
-      PGPASSWORD: ${TWENTY_POSTGRES_PASSWORD:?}
-      PGDATABASE: postgres
-      DUMPER_PRODUCT: twenty
-      DUMPER_ENGINE: postgres
-      DUMPER_HOURS: ${TWENTY_DUMPER_HOURS:-24}
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: twenty
+      POSTGRES_PASSWORD: ${TWENTY_POSTGRES_PASSWORD:?}
+      POSTGRES_DB: postgres
+      POSTGRES_CLUSTER: "TRUE"
+      POSTGRES_EXTRA_OPTS: ""
     volumes:
-      - backups:/backups
-      - ../dumper/dumper:/usr/local/bin/dumper:ro
-      - uploads:/files/uploads:ro
-    healthcheck:
-      test: ["CMD", "dumper", "health"]
-      interval: 10s
-      timeout: 5s
-      retries: 1
+      - dumps:/backups
 
 volumes:
   postgres_data: {}
   uploads: {}
   redis_data: {}
-  backups:
-    name: host_backups
-    external: true
+  dumps: {}
 
 networks:
   wakeel_proxy:
