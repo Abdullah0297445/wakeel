@@ -67,6 +67,8 @@ Three rules hold it together:
 - **Each domain as a Route53 hosted zone**, and an AWS access key that can change its records.
   Traefik proves each hostname there to Let's Encrypt.
 - For backups: an S3 bucket and an access key for it, as [Backups](#backups) sets out.
+- To be told when a backup fails: a Healthchecks project, as
+  [Hearing about a failed backup](#hearing-about-a-failed-backup) sets out. It is optional.
 
 There are two ways to run wakeel. Both read the same `.env` files; what differs is who writes them.
 
@@ -137,13 +139,15 @@ them first.
 
 2. **Fill Parameter Store**, as `SecureString`, with every value in the `.env.example` of
    `traefik/`, `infisical/` and `backup/`: `/wakeel/traefik/TRAEFIK_HOST`, and so on. Write each
-   value bare, with no quotes round it, and leave out the ones that stay empty.
+   value bare, with no quotes round it, and leave out the ones that stay empty. Store
+   `HEALTHCHECKS_PING_URL` once, under `/wakeel/backup/`: `bin/up` gives it to every other product.
 3. **Run `bin/up`.** It starts those three, then stops because it has no Infisical login yet.
 4. **Sign up in Infisical**, and make one project for each other product:
    - In the project's settings, set its slug to the folder's name, such as `kaneo`. Infisical adds
      random letters to the slug it picks.
    - In the `prod` environment, add every value in the folder's `.env.example`, under the same name.
-     You can paste them all at once. Leave out `KANEO_PROXY_SUBNET`, which `bin/up` looks up.
+     You can paste them all at once. Leave out `KANEO_PROXY_SUBNET` and `HEALTHCHECKS_PING_URL`,
+     which `bin/up` fills in.
 5. **Make `bin/up`'s login**: a machine identity with Universal Auth and no organization access,
    added to each project as a Viewer. Store its client ID and a client secret in Parameter Store as
    `/wakeel/bin/INFISICAL_CLIENT_ID` and `/wakeel/bin/INFISICAL_CLIENT_SECRET`.
@@ -231,6 +235,29 @@ docker exec n8n-dump /backup.sh
 docker exec backup resticprofile backup
 docker exec backup restic snapshots
 ```
+
+### Hearing about a failed backup
+
+[Healthchecks](https://healthchecks.io) alerts you by email, Slack, Microsoft Teams and more. It is
+open source: use the hosted service, whose free plan covers 20 jobs, or a server of your own. Wakeel
+has seven jobs: each product's dump, and the backup to the bucket.
+
+Each job calls Healthchecks after every run, to say whether it worked. You are alerted when a job
+fails, and when one has not called for 25 hours, so a stopped container is noticed too. A server of
+your own must run on a different machine from wakeel, or both go quiet together.
+
+1. Make a project in Healthchecks, choose where its alerts go, and create a ping key in the
+   project's settings.
+2. Set `HEALTHCHECKS_PING_URL` to `https://hc-ping.com/<ping key>`, or to
+   `https://checks.example.com/ping/<ping key>` on a server of your own. With `bin/up`, store it once
+   in Parameter Store, as `/wakeel/backup/HEALTHCHECKS_PING_URL`. Without it, set it in each
+   product's `.env` and in `backup/.env`.
+3. Start the products again, then [back up now](#backing-up-now), with each product's dump. A job
+   appears in Healthchecks at its first call, and until then nobody is told if it fails.
+
+An alert names the container, such as `n8n-dump` or `backup`. `docker logs n8n-dump` says why.
+
+While `HEALTHCHECKS_PING_URL` is empty, backups run as usual and nothing is reported.
 
 ### Restoring one product
 

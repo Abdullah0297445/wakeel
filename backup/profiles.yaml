@@ -7,3 +7,11 @@ default:
     source: /apps
     schedule: "01:00"
     schedule-permission: system
+{{- if .Env.HEALTHCHECKS_PING_URL }}
+    send-after:
+      method: HEAD
+      url: "{{ .Env.HEALTHCHECKS_PING_URL }}/backup?create=1"
+    send-after-fail:
+      method: HEAD
+      url: "{{ .Env.HEALTHCHECKS_PING_URL }}/backup/fail?create=1"
+{{- end }}

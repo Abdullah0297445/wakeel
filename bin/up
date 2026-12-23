@@ -37,8 +37,16 @@ env_from_infisical() {
 	END
 }
 
+healthchecks_ping_url() {
+	sed -n '/^HEALTHCHECKS_PING_URL=/p' backup/.env
+}
+
+env_for_infisical() {
+	env_from_parameter_store "$1" && healthchecks_ping_url
+}
+
 env_for_app() {
-	env_from_infisical "$1" || return
+	env_from_infisical "$1" && healthchecks_ping_url || return
 	if [ "$1" = kaneo ]; then
 		docker network inspect --format 'KANEO_PROXY_SUBNET={{(index .IPAM.Config 0).Subnet}}' wakeel_proxy
 	fi
@@ -51,9 +59,9 @@ start() {
 		docker compose --project-directory "$2" up --detach --remove-orphans
 }
 
-for project in traefik infisical backup; do
-	start env_from_parameter_store "$project"
-done
+start env_from_parameter_store traefik
+start env_from_parameter_store backup
+start env_for_infisical infisical
 docker compose --project-directory infisical up --detach --wait infisical
 
 INFISICAL_UNIVERSAL_AUTH_CLIENT_ID=$(parameter bin/INFISICAL_CLIENT_ID)
