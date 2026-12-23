@@ -77,8 +77,11 @@ Three rules hold it together:
      gets one of its own.
    - Traefik's dashboard login is the line `docker run --rm httpd:2.4-alpine htpasswd -nbB admin
      <password>` prints, in `TRAEFIK_DASHBOARD_USERS` between single quotes.
-3. `bin/up` starts every product that has a `.env`, the archivist first. `bin/up kaneo outline`
-   starts only those.
+   - Leave `KANEO_PROXY_SUBNET` empty for `bin/up`, which looks it up. If you start Kaneo without
+     `bin/up`, set it to the subnet `docker network inspect wakeel_proxy` shows, or Kaneo records
+     traefik's address as every visitor's.
+3. `bin/up` starts every product that has a `.env`, traefik first. `bin/up kaneo outline` starts
+   only those; Kaneo needs traefik to have started once.
 4. **Sign in to each product the moment it is healthy.** Until the first account exists, whoever
    reaches the hostname first becomes its admin.
 5. **Give each dumper its intent**, once: `docker exec kaneo-dumper dumper now`. Until then it
@@ -91,7 +94,7 @@ Small POSIX sh scripts, run from the root of the repo. They need only docker.
 
 | Helper | What it does |
 |---|---|
-| `bin/up [PRODUCT...]` | Makes `host_backups` if missing, starts the products that have a `.env`, and names any dumper still waiting for its intent. |
+| `bin/up [PRODUCT...]` | Makes `host_backups` if missing, starts the products that have a `.env`, tells Kaneo the subnet traefik reaches it from, and names any dumper still waiting for its intent. |
 | `bin/restore PRODUCT [--as OTHER] [--snapshot ID] [--files]` | Brings a product's database (and with `--files`, its files) back from the bucket, as a copy beside the live one or over it. |
 | `bin/rebuild PRODUCT [--run TIME \| --snapshot ID] [--files]` | Puts a product back into empty datastores from one run: its users first, then its database and files. |
 
@@ -105,8 +108,12 @@ using it:
 | Kaneo | `https://tasks.example.com/api/mcp` | OAuth, per person |
 | Outline | `https://docs.example.com/mcp` | OAuth per person, or an API key |
 | Twenty | `https://crm.example.com/mcp` | OAuth per person, or an API key |
+| n8n | `https://flows.example.com/mcp-server/http` | OAuth per person, or an API key |
 | Metabase | `https://data.example.com/api/metabase-mcp` | OAuth, per person |
 | ActivityWatch | a local MCP server on each laptop | none: it never leaves the laptop |
+
+n8n's is off until an owner or admin turns it on, at **Instance settings > Instance-level MCP**. Then
+enable each workflow that Claude may run or edit.
 
 Claude on the web connects from Anthropic's cloud, so these hostnames must be reachable from the
 internet.

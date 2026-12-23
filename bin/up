@@ -19,9 +19,18 @@ check_id() {
 	[ -f "$1/.env" ] || die "$1 has no .env. Copy $1/.env.example to $1/.env and fill it in first."
 }
 
+start() {
+	cd "$1" || return
+	if [ "$1" = kaneo ]; then
+		KANEO_PROXY_SUBNET=$(docker network inspect --format '{{(index .IPAM.Config 0).Subnet}}' wakeel_proxy) || return
+		export KANEO_PROXY_SUBNET
+	fi
+	docker compose up --detach --remove-orphans
+}
+
 if [ $# -eq 0 ]; then
 	products=
-	for compose in archivist/compose.yml */compose.yml; do
+	for compose in traefik/compose.yml archivist/compose.yml */compose.yml; do
 		[ -f "$compose" ] || continue
 		product=${compose%/compose.yml}
 		[ -f "$product/.env" ] || continue
@@ -46,7 +55,7 @@ docker volume inspect host_backups >/dev/null 2>&1 || {
 failed=
 for product in $products; do
 	echo "up: $product"
-	(cd "$product" && docker compose up --detach --remove-orphans) || {
+	(start "$product") || {
 		echo "up: $product did not start; docker compose -p $product logs says why" >&2
 		failed="$failed $product"
 	}
