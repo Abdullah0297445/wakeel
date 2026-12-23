@@ -1,59 +1,77 @@
 #!/bin/sh
 set -eu
-export LC_ALL=C
+umask 077
+cd "$(dirname "$0")/.."
 
-usage="usage: bin/up [PRODUCT...]"
-
-die() {
-	echo "up: $1" >&2
-	exit 1
+aws() {
+	docker run --rm \
+		--mount "type=bind,source=$HOME/.aws/credentials,target=/root/.aws/credentials,readonly" \
+		--env AWS_PROFILE=wakeel \
+		--entrypoint bash amazon/aws-cli:2.44.5 -euo pipefail -c "$@"
 }
 
-[ -f traefik/compose.yml ] || die "run bin/up from the root of Wakeel."
+parameter() {
+	aws 'aws ssm get-parameter --name "$1" --with-decryption --query Parameter.Value --output text' bash "/wakeel/$1"
+}
 
-check_id() {
-	case $1 in
-	'' | [!a-z]* | *[!a-z0-9_]*) die "'$1' is not a product. $usage" ;;
-	esac
-	[ -f "$1/compose.yml" ] || die "there is no product called $1."
-	[ -f "$1/.env" ] || die "$1 has no .env. Copy $1/.env.example to $1/.env and fill it in first."
+env_from_parameter_store() {
+	aws 'aws ssm get-parameters-by-path --path "$1" --with-decryption --output json | jq -r "$2"' bash "/wakeel/$1" \
+		'.Parameters[] | (.Name | split("/") | last) + "=" + (.Value | tojson | gsub("[$]"; "$$"))'
+}
+
+infisical() {
+	docker run --rm --interactive \
+		--network infisical_default \
+		--env INFISICAL_DOMAIN=http://infisical:8080 \
+		--env INFISICAL_UNIVERSAL_AUTH_CLIENT_ID \
+		--env INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET \
+		--env INFISICAL_TOKEN \
+		infisical/cli:0.46.3 "$@"
+}
+
+env_from_infisical() {
+	infisical secrets-manager secrets export --template /dev/stdin <<-END
+		{{ range listSecretsByProjectSlug "$1" "prod" "/" -}}
+		{{ .Key }}={{ .Value | toRawJson | replace "\$" "\$\$" }}
+		{{ end -}}
+	END
+}
+
+env_for_app() {
+	env_from_infisical "$1" || return
+	if [ "$1" = kaneo ]; then
+		docker network inspect --format 'KANEO_PROXY_SUBNET={{(index .IPAM.Config 0).Subnet}}' wakeel_proxy
+	fi
 }
 
 start() {
-	cd "$1" || return
-	if [ "$1" = kaneo ]; then
-		KANEO_PROXY_SUBNET=$(docker network inspect --format '{{(index .IPAM.Config 0).Subnet}}' wakeel_proxy) || return
-		export KANEO_PROXY_SUBNET
-	fi
-	docker compose up --detach --remove-orphans
+	echo "up: $2"
+	"$1" "$2" >"$2/.env.next" &&
+		mv "$2/.env.next" "$2/.env" &&
+		docker compose --project-directory "$2" up --detach --remove-orphans
 }
 
-if [ $# -eq 0 ]; then
-	products=
-	for compose in traefik/compose.yml */compose.yml; do
-		[ -f "$compose" ] || continue
-		product=${compose%/compose.yml}
-		[ -f "$product/.env" ] || continue
-		case " $products " in
-		*" $product "*) ;;
-		*) products="$products $product" ;;
-		esac
-	done
-	[ -n "$products" ] || die "no product has a .env yet. Copy a product's .env.example to .env and fill it in."
-else
-	for product in "$@"; do
-		check_id "$product"
-	done
-	products=$*
-fi
+for project in traefik infisical backup; do
+	start env_from_parameter_store "$project"
+done
+docker compose --project-directory infisical up --detach --wait infisical
+
+INFISICAL_UNIVERSAL_AUTH_CLIENT_ID=$(parameter bin/INFISICAL_CLIENT_ID)
+INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET=$(parameter bin/INFISICAL_CLIENT_SECRET)
+export INFISICAL_UNIVERSAL_AUTH_CLIENT_ID INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET
+INFISICAL_TOKEN=$(infisical login --method=universal-auth --plain --silent)
+export INFISICAL_TOKEN
 
 failed=
-for product in $products; do
-	echo "up: $product"
-	(start "$product") || {
-		echo "up: $product did not start; docker compose -p $product logs says why" >&2
-		failed="$failed $product"
-	}
+for compose in */compose.yml; do
+	project=${compose%/compose.yml}
+	case $project in
+	traefik | infisical | backup) ;;
+	*) start env_for_app "$project" || failed="$failed $project" ;;
+	esac
 done
 
-[ -z "$failed" ] || die "these did not start:$failed"
+if [ -n "$failed" ]; then
+	echo "up: these did not start:$failed" >&2
+	exit 1
+fi
