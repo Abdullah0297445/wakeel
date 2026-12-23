@@ -19,7 +19,7 @@ hold the record, Claude does the thinking.
 | [n8n](https://n8n.io) | Automation, forms, the glue between the rest | `flows.` | 3.6.8 | Sustainable Use | [n8n/](n8n/) |
 | [Metabase](https://www.metabase.com) | Reports, capacity and workload, read from every product | `data.` | v0.66.2 | AGPL-3.0 | [metabase/](metabase/) |
 | [ActivityWatch](https://activitywatch.net) | Automatic time capture, on each person's own laptop | none | 0.14.4 | MPL-2.0 | [activitywatch/](activitywatch/) |
-| The archivist | Uploads every product's backups to a bucket, encrypted with restic | none | restic 0.20.0 | MIT | [archivist/](archivist/) |
+| [resticprofile](https://creativeprojects.github.io/resticprofile/) | Sends every product's backups to an S3 bucket, encrypted with restic | none | 0.35.0 | GPL-3.0 | [backup/](backup/) |
 
 Versions are the newest stable releases as of 2026-12-19. Every product runs Postgres 18.
 
@@ -33,18 +33,18 @@ here.
 flowchart LR
   subgraph wakeel["Wakeel: one compose project per folder"]
     proxy["traefik"]
-    kaneo["kaneo + kaneo-postgres + kaneo-dumper"]
-    outline["outline + postgres + redis + dumper"]
-    twenty["twenty + worker + postgres + redis + dumper"]
-    n8n["n8n + runners + postgres + dumper"]
-    metabase["metabase + postgres + dumper"]
-    archivist["archivist"]
+    kaneo["kaneo + postgres + dump"]
+    outline["outline + postgres + redis + dump"]
+    twenty["twenty + worker + postgres + redis + dump"]
+    n8n["n8n + runners + postgres + dump"]
+    metabase["metabase + postgres + dump"]
+    backup["backup"]
   end
   bucket[("S3 bucket, restic repository")]
   proxy -- wakeel_proxy --> kaneo & outline & twenty & n8n & metabase
   kaneo & outline & twenty & n8n -. "wakeel_data, read only" .-> metabase
-  kaneo & outline & twenty & n8n & metabase -- "host_backups" --> archivist
-  archivist --> bucket
+  kaneo & outline & twenty & n8n & metabase -- "dumps and files" --> backup
+  backup --> bucket
 ```
 
 Three rules hold it together:
@@ -52,8 +52,8 @@ Three rules hold it together:
 - **Every product is its own compose project, with its own Postgres** (and Redis, if it needs
   one). `cd kaneo && docker compose up -d` works with nothing else running.
 - **Products meet only at three points**: `wakeel_proxy`, where traefik reaches them;
-  `wakeel_data`, where Metabase reads them as a read-only login; and `host_backups`, where their
-  dumpers leave archives for the archivist. Each project declares the two networks by name, so
+  `wakeel_data`, where Metabase reads them as a read-only login; and the volumes `backup/` lists,
+  which it sends to the bucket. Each project declares the networks and volumes by name, so
   whichever starts first makes them.
 - **Only traefik publishes ports**, 80 and 443. Every hostname comes through it, with TLS.
 
@@ -64,8 +64,7 @@ Three rules hold it together:
 - A DNS record for each hostname you switch on.
 - **Each domain as a Route53 hosted zone**, and an AWS access key that can change its records.
   Traefik proves each hostname there to Let's Encrypt.
-- For backups: an S3 bucket, a master key in AWS SSM Parameter Store, and two access keys. The
-  [archivist's README](archivist/README.md) walks through all three.
+- For backups: an S3 bucket and an access key for it, as [Backups](#backups) sets out.
 
 ## Running it
 
@@ -84,19 +83,7 @@ Three rules hold it together:
    only those; Kaneo needs traefik to have started once.
 4. **Sign in to each product the moment it is healthy.** Until the first account exists, whoever
    reaches the hostname first becomes its admin.
-5. **Give each dumper its intent**, once: `docker exec kaneo-dumper dumper now`. Until then it
-   archives nothing, and says so.
-6. `docker compose ps`, in a product's folder, shows its containers and their health.
-
-## Helpers
-
-Small POSIX sh scripts, run from the root of the repo. They need only docker.
-
-| Helper | What it does |
-|---|---|
-| `bin/up [PRODUCT...]` | Makes `host_backups` if missing, starts the products that have a `.env`, tells Kaneo the subnet traefik reaches it from, and names any dumper still waiting for its intent. |
-| `bin/restore PRODUCT [--as OTHER] [--snapshot ID] [--files]` | Brings a product's database (and with `--files`, its files) back from the bucket, as a copy beside the live one or over it. |
-| `bin/rebuild PRODUCT [--run TIME \| --snapshot ID] [--files]` | Puts a product back into empty datastores from one run: its users first, then its database and files. |
+5. `docker compose ps`, in a product's folder, shows its containers and their health.
 
 ## Claude at the centre
 
@@ -131,7 +118,7 @@ The products run as they are, but a few choices are the owner's:
   tenants from the end of 2026, and needs a relay connector instead. Outline and Kaneo sign people
   in without email.
 - **Kaneo keeps attachments only in an S3 bucket**, never on a volume. Until `KANEO_S3_*` is set
-  nobody can attach a file, and a bucket is not in the dumper's runs.
+  nobody can attach a file, and wakeel does not back that bucket up.
 - **Twenty's workspace invite link is on by default.** Turn it off once the team is in.
 - **Microsoft sign-in, if you use it.** Outline uses a single-tenant Entra app, Twenty needs a
   multitenant one, and Kaneo reaches Entra through its custom OpenID Connect slot. Each client
@@ -141,18 +128,88 @@ The products run as they are, but a few choices are the owner's:
 
 ## Backups
 
-Each product's dumper archives its Postgres, and any volume it keeps files on, into the backup
-folder on a schedule. The archivist uploads every run into a restic repository in an S3 bucket,
-encrypted with a master key that is never stored beside the data. A run still in the backup folder
-is not yet a backup, and a backup no drill has restored is not one either: the
-[archivist's README](archivist/README.md) covers setup, restores and drills.
+- **At 00:00 UTC**, each product's `dump` container writes its whole Postgres server, logins
+  included, into the product's `dumps` volume.
+- **At 01:00 UTC**, `backup/` sends every volume listed in [its compose.yml](backup/compose.yml) to
+  the bucket: each product's `dumps`, Outline's `attachments`, Twenty's `uploads` and n8n's `data`.
+  A volume that is not on that list is not backed up.
+- **Nothing is ever deleted from the bucket.** Files are stored once and then only as they change.
+  Each day's dump is stored whole.
+
+Compose warns that a volume "was created for project" another one. That is `backup/` and the product
+sharing it, and is harmless.
+
+### The bucket
+
+Turn versioning on and set no lifecycle rule. Give its access key this policy, with your bucket's
+name. It can add backups but delete nothing except restic's own locks:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {"Effect": "Allow", "Action": ["s3:ListBucket"], "Resource": "arn:aws:s3:::example-backups"},
+    {"Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject", "s3:AbortMultipartUpload"], "Resource": "arn:aws:s3:::example-backups/*"},
+    {"Effect": "Allow", "Action": ["s3:DeleteObject"], "Resource": "arn:aws:s3:::example-backups/locks/*"}
+  ]
+}
+```
+
+`BACKUP_PASSWORD` encrypts the backups. Without it nobody can read them, so keep a copy off the
+machine. The first backup makes the repository in the bucket.
+
+### Backing up now
+
+```sh
+docker exec n8n-dump /backup.sh
+docker exec backup resticprofile backup
+docker exec backup restic snapshots
+```
+
+### Restoring one product
+
+This restores n8n. For another product, use its folder's name in place of `n8n`.
+
+1. Stop it, in `n8n/`:
+
+   ```sh
+   docker compose down
+   ```
+
+2. Bring its volumes back from the bucket, in `backup/`. `--delete` removes files added since.
+
+   ```sh
+   docker compose up -d
+   docker compose exec backup restic restore latest --target / --include /apps/n8n --delete
+   ```
+
+   For an older backup, use its ID from `restic snapshots` in place of `latest`. After losing a
+   machine, pick one from before the loss.
+
+3. Load the dump into an empty Postgres, in `n8n/`. This deletes the live database first.
+
+   ```sh
+   docker volume rm n8n_postgres_data
+   docker compose up -d dump
+   docker compose exec -T dump zcat /backups/last/postgres-latest.sql.gz |
+     docker compose exec -T postgres psql -q -U n8n -d postgres
+   ```
+
+   It prints two errors, that the role and the database `n8n` already exist. Any other error is real.
+
+4. Start it:
+
+   ```sh
+   docker compose up -d
+   ```
+
+The database password comes back too, so `n8n/.env` must hold the one from the time of the dump.
 
 ## Upgrading
 
 Every application image carries an exact version, because each product migrates its schema as it
-starts and most migrations have no way back. To upgrade one product: read its release notes, take a
-fresh archive (`docker exec <product>-dumper dumper now`), change the tag in its `compose.yml`, and
-`bin/up <product>`.
+starts and most migrations have no way back. To upgrade one product: read its release notes,
+[back up now](#backing-up-now), change the tag in its `compose.yml`, and `bin/up <product>`.
 
 ## Layout
 
@@ -160,10 +217,9 @@ fresh archive (`docker exec <product>-dumper dumper now`), change the tag in its
 wakeel/
   traefik/                                 the web proxy: compose.yml, traefik.yml, .env.example
   kaneo/ outline/ twenty/ n8n/ metabase/   one product each: compose.yml, .env.example
-  archivist/                               the one container that uploads every backup
-  dumper/dumper                            the backup script every product's dumper runs
+  backup/                                  sends every product's dumps and files to S3: compose.yml, profiles.yaml, .env.example
   activitywatch/                           installers for laptops, not a compose project
-  bin/                                     the helpers
+  bin/up                                   starts every product that has a .env
 ```
 
 ## Licence
