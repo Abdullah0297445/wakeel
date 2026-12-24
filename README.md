@@ -260,45 +260,59 @@ An alert names the container, such as `n8n-dump` or `backup`. `docker logs n8n-d
 
 While `HEALTHCHECKS_PING_URL` is empty, backups run as usual and nothing is reported.
 
-### Restoring one product
+### Restoring
 
-This restores n8n. For another product, use its folder's name in place of `n8n`.
+`bin/restore` puts whole products back to one night: the database and its files together. It works
+however the `.env` files were written, and nothing is restored until you run it.
 
-1. Stop it, in `n8n/`:
+```sh
+bin/restore
+bin/restore 3371b70e n8n
+```
 
-   ```sh
-   docker compose down
-   ```
+The first line lists the snapshots, one per night. The second takes a snapshot's ID, or `latest`,
+and one or more products. For each product it:
 
-2. Bring its volumes back from the bucket, in `backup/`. `--delete` removes files added since.
+1. stops the product;
+2. brings its volumes back from the bucket, and removes files added since;
+3. runs the product's own `restore`.
 
-   ```sh
-   docker compose up -d
-   docker compose exec backup restic restore latest --target / --include /apps/n8n --delete
-   ```
+**A restore replaces what is there now.** To keep that too, [back up](#backing-up-now) first.
 
-   For an older backup, use its ID from `restic snapshots` in place of `latest`. After losing a
-   machine, pick one from before the loss.
+Each product's `restore`, such as `n8n/restore`, loads the newest dump in its `dumps` volume. It stops
+the product, deletes its database and Redis, loads the dump into an empty Postgres, then starts the
+product again. Run it by itself to go back to the last dump without the bucket; the files stay as
+they are.
 
-3. Load the dump into an empty Postgres, in `n8n/`. This deletes the live database first.
+Loading prints two errors, that the product's role and database already exist. Any other error is
+real. If the snapshot can't be read or the dump is damaged, the restore stops before it deletes the
+database. The product may be left stopped: start it with `docker compose up -d` in its folder.
 
-   ```sh
-   docker volume rm n8n_postgres_data
-   docker compose up -d dump
-   docker compose exec -T dump zcat /backups/last/postgres-latest.sql.gz |
-     docker compose exec -T postgres psql -q -U n8n -d postgres
-   ```
+The database password comes back too, so the product's `.env` must hold the one from the time of the
+dump. So must each encryption key.
 
-   It prints two errors, that the role and the database `n8n` already exist. Any other error is real.
+### Restoring everything on a new machine
 
-4. Start it:
+You need this repo, `~/.aws/credentials` as in [the first run](#the-first-run), and each DNS record
+pointing at the new machine.
 
-   ```sh
-   docker compose up -d
-   ```
+```sh
+bin/up
+bin/restore
+bin/restore 3371b70e infisical
+bin/up
+bin/restore 3371b70e kaneo metabase n8n outline twenty
+```
 
-The database password comes back too, so `n8n/.env` must hold the one from the time of the dump. So
-must each encryption key.
+1. The first `bin/up` starts traefik, backup and Infisical, then stops at the login, because
+   Infisical is empty.
+2. Pick the last snapshot from before the loss. Don't use `latest`: the new machine may already have
+   sent an empty one, which the list shows as `0 B`.
+3. With Infisical back, `bin/up` can fill and start every other product. They run empty until the
+   last line finishes, and it replaces anything done in them until then.
+
+Without `bin/up`, put your copies of the `.env` files back, run `docker compose up -d` in `backup/`,
+then `bin/restore` with every product you run.
 
 ## Upgrading
 
@@ -312,12 +326,13 @@ run `docker compose up -d` in its folder.
 ```
 wakeel/
   traefik/                                 the web proxy: compose.yml, traefik.yml, .env.example
-  infisical/                               the secrets manager: compose.yml, .env.example
-  kaneo/ outline/ twenty/ n8n/ metabase/   one product each: compose.yml, .env.example
+  infisical/                               the secrets manager: compose.yml, .env.example, restore
+  kaneo/ outline/ twenty/ n8n/ metabase/   one product each: compose.yml, .env.example, restore
   backup/                                  sends every product's dumps and files to S3: compose.yml, profiles.yaml, .env.example
   activitywatch/                           installers for laptops, not a compose project
   diagrams/                                the pictures in this README
   bin/up                                   fills every .env and starts every product
+  bin/restore                              puts products back from the bucket
 ```
 
 ## Licence

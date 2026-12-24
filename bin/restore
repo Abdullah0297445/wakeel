@@ -1,0 +1,18 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+
+if [ $# -lt 2 ]; then
+	exec docker compose --project-directory backup exec backup restic snapshots
+fi
+
+snapshot=$1
+shift
+
+for project; do
+	echo "restore: $project"
+	docker compose --project-directory "$project" down
+	docker compose --project-directory backup exec -T backup \
+		restic restore "$snapshot:/apps/$project" --target "/apps/$project" --delete
+	"$project/restore"
+done
