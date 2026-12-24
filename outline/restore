@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+
+docker compose run --rm --no-deps --entrypoint gzip dump -t /backups/last/postgres-latest.sql.gz
+docker compose down
+docker volume rm --force outline_postgres_data outline_redis_data
+docker compose up --detach dump
+docker compose exec -T dump zcat /backups/last/postgres-latest.sql.gz |
+	docker compose exec -T postgres psql -q -o /dev/null -U outline -d postgres
+docker compose up --detach
