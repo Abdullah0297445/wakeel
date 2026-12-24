@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PROTOTYPE: wakeel's diagram</title>
+<style>
+:root { --bg: #ffffff; --fg: #1f2328; --line: #d1d9e0; --code: #f1f2f4; }
+[data-theme="dark"] { --bg: #0d1117; --fg: #f0f6fc; --line: #3d444d; --code: #22272e; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+main { max-width: 838px; margin: 0 auto; padding: 32px 24px 120px; }
+h2 { font-size: 24px; font-weight: 600; border-bottom: 1px solid var(--line); padding-bottom: 7px; margin: 0 0 16px; }
+img { width: 100%; display: block; margin: 0 0 16px; }
+code { background: var(--code); border-radius: 6px; padding: 2px 6px; font: 13.6px ui-monospace, monospace; }
+nav { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; align-items: center; background: #111; color: #fff; border-radius: 999px; padding: 8px 12px; }
+button { font: inherit; font-size: 14px; color: #fff; background: #333; border: 0; border-radius: 999px; padding: 6px 14px; cursor: pointer; white-space: nowrap; }
+button.on { background: #bf4520; }
+</style>
+</head>
+<body>
+<main>
+<h2>The shape</h2>
+<img id="pic" alt="">
+<p>Three rules hold it together:</p>
+<ul>
+<li><strong>Every product is its own compose project, with its own Postgres</strong> (and Redis, if it needs one). <code>cd kaneo &amp;&amp; docker compose up -d</code> works with nothing else running.</li>
+<li><strong>Products meet only at three points</strong>: <code>wakeel_proxy</code>, where traefik reaches them; <code>wakeel_data</code>, where Metabase reads them as a read-only login; and the volumes <code>backup/</code> lists, which it sends to the bucket.</li>
+<li><strong>Only traefik publishes ports</strong>, 80 and 443.</li>
+</ul>
+</main>
+<nav>
+<button data-v="stack">1. Whole stack</button>
+<button data-v="closeup">2. One app up close</button>
+<button data-v="journeys">3. Three journeys</button>
+<button id="theme">Dark</button>
+</nav>
+<script>
+const names = ["stack", "closeup", "journeys"];
+const query = new URLSearchParams(location.search);
+let variant = names.includes(query.get("variant")) ? query.get("variant") : "stack";
+let dark = query.get("theme") === "dark";
+const show = () => {
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  document.getElementById("pic").src = `${variant}${dark ? "-dark" : ""}.svg`;
+  document.querySelectorAll("[data-v]").forEach(b => b.classList.toggle("on", b.dataset.v === variant));
+  document.getElementById("theme").textContent = dark ? "Light" : "Dark";
+  history.replaceState(null, "", `?variant=${variant}${dark ? "&theme=dark" : ""}`);
+};
+document.querySelectorAll("[data-v]").forEach(b => b.onclick = () => { variant = b.dataset.v; show(); });
+document.getElementById("theme").onclick = () => { dark = !dark; show(); };
+addEventListener("keydown", e => {
+  const step = { ArrowRight: 1, ArrowLeft: 2 }[e.key];
+  if (step) { variant = names[(names.indexOf(variant) + step) % 3]; show(); }
+});
+show();
+</script>
+</body>
+</html>

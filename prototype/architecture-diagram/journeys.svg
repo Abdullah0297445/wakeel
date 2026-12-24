@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="960" height="664" viewBox="0 0 960 664" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="journeys-title journeys-desc" id="journeys-root">
+<title id="journeys-title">Wakeel: three journeys</title>
+<desc id="journeys-desc">How a visit reaches an app through Traefik, how bin/up turns stored secrets into each project's .env, and how each night's dumps reach an S3 bucket and report to Healthchecks.</desc>
+<defs>
+      <style>#journeys-root .diagram-container { width: 100%; max-width: 960px; margin: 0 auto; overflow-x: auto; }
+      @media print {
+#journeys-root .diagram-container { overflow-x: visible; }
+}</style><marker id="journeys-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker><marker id="journeys-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker><marker id="journeys-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker></defs>
+<rect width="100%" height="100%" fill="#f5f5f5"/>
+<line x1="40" y1="176" x2="920" y2="176" stroke="#2d3142" stroke-width="1" stroke-opacity="0.16"/>
+<line x1="40" y1="392" x2="920" y2="392" stroke="#2d3142" stroke-width="1" stroke-opacity="0.16"/>
+<path d="M212,112 H276" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#journeys-arrow-link)"/>
+<rect x="220.0" y="88" width="48" height="16" rx="2" fill="#f5f5f5"/>
+<text x="244" y="100" fill="#2e5aa8" font-size="12" font-weight="400" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">HTTPS</text>
+<path d="M448,112 H512" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#journeys-arrow-link)"/>
+<path d="M684,112 H748" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#journeys-arrow-link)"/>
+<rect x="696.0" y="88" width="40" height="16" rx="2" fill="#f5f5f5"/>
+<text x="716" y="100" fill="#2e5aa8" font-size="12" font-weight="400" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">READ</text>
+<path d="M212,260 H236 Q244,260 244,268 V276 Q244,284 252,284 H276" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#journeys-arrow)"/>
+<path d="M212,332 H236 Q244,332 244,324 V316 Q244,308 252,308 H276" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#journeys-arrow)"/>
+<path d="M448,296 H512" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#journeys-arrow)"/>
+<path d="M684,296 H748" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#journeys-arrow)"/>
+<path d="M212,480 H276" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#journeys-arrow)"/>
+<path d="M448,480 H512" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#journeys-arrow)"/>
+<path d="M684,480 H748" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#journeys-arrow)"/>
+<path d="M362,512 V568" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#journeys-arrow)"/>
+<path d="M598,512 V568" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#journeys-arrow)"/>
+<rect x="448.0" y="532" width="64" height="16" rx="2" fill="#f5f5f5"/>
+<text x="480" y="544" fill="#5a6580" font-size="12" font-weight="400" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">REPORTS</text>
+<text x="40" y="56" fill="#2d3142" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="start">1. A visit</text>
+<text x="276" y="56" fill="#4f5d75" font-size="12" font-weight="400" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start">Traefik is the only way in. Each app keeps its own database.</text>
+<rect x="40" y="80" width="172" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="40" y="80" width="172" height="64" rx="6" fill="#4f5d75" stroke="#5a6580" stroke-width="1" fill-opacity="0.10"/>
+<text x="126.0" y="109.0" fill="#2d3142" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Team and Claude</text>
+<text x="126.0" y="129.0" fill="#4f5d75" font-size="12" font-weight="400" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">browser and MCP</text>
+<rect x="276" y="80" width="172" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="276" y="80" width="172" height="64" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1" fill-opacity="0.08"/>
+<text x="362.0" y="109.0" fill="#2d3142" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Traefik</text>
+<text x="362.0" y="129.0" fill="#4f5d75" font-size="12" font-weight="400" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">ports 80 and 443</text>
+<rect x="512" y="80" width="172" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="512" y="80" width="172" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<text x="598.0" y="109.0" fill="#2d3142" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Each app</text>
+<text x="598.0" y="129.0" fill="#4f5d75" font-size="12" font-weight="400" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">its own Postgres</text>
+<rect x="748" y="80" width="172" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="748" y="80" width="172" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<text x="834.0" y="109.0" fill="#2d3142" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Metabase</text>
+<text x="834.0" y="129.0" fill="#4f5d75" font-size="12" font-weight="400" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">reports on them</text>
+<text x="40" y="208" fill="#2d3142" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="start">2. A secret</text>
+<text x="276" y="208" fill="#4f5d75" font-size="12" font-weight="400" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start">bin/up fills every .env, so nobody writes one by hand.</text>
+<rect x="40" y="232" width="172" height="56" rx="6" fill="#f5f5f5"/>
+<rect x="40" y="232" width="172" height="56" rx="6" fill="#2d3142" stroke="#2d3142" stroke-width="1" fill-opacity="0.03" stroke-opacity="0.45"/>
+<text x="126.0" y="257.0" fill="#2d3142" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Parameter Store</text>
+<text x="126.0" y="277.0" fill="#4f5d75" font-size="12" font-weight="400" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">what starts first</text>
+<rect x="40" y="304" width="172" height="56" rx="6" fill="#f5f5f5"/>
+<rect x="40" y="304" width="172" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<text x="126.0" y="329.0" fill="#2d3142" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Infisical</text>
+<text x="126.0" y="349.0" fill="#4f5d75" font-size="12" font-weight="400" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">for the apps</text>
+<rect x="276" y="264" width="172" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="276" y="264" width="172" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<text x="362.0" y="293.0" fill="#2d3142" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">bin/up</text>
+<text x="362.0" y="313.0" fill="#4f5d75" font-size="12" font-weight="400" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">the one script</text>
+<rect x="512" y="264" width="172" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="512" y="264" width="172" height="64" rx="6" fill="#2d3142" stroke="#4f5d75" stroke-width="1" fill-opacity="0.05"/>
+<text x="598.0" y="293.0" fill="#2d3142" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Each .env</text>
+<text x="598.0" y="313.0" fill="#4f5d75" font-size="12" font-weight="400" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">one per project</text>
+<rect x="748" y="264" width="172" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="748" y="264" width="172" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<text x="834.0" y="293.0" fill="#2d3142" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Each project</text>
+<text x="834.0" y="313.0" fill="#4f5d75" font-size="12" font-weight="400" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">started by Compose</text>
+<text x="40" y="424" fill="#2d3142" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="start">3. A night</text>
+<text x="276" y="424" fill="#4f5d75" font-size="12" font-weight="400" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start">Every dump and every backup says whether it worked.</text>
+<rect x="40" y="448" width="172" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="40" y="448" width="172" height="64" rx="6" fill="#2d3142" stroke="#4f5d75" stroke-width="1" fill-opacity="0.05"/>
+<text x="126.0" y="477.0" fill="#2d3142" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Each Postgres</text>
+<text x="126.0" y="497.0" fill="#4f5d75" font-size="12" font-weight="400" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">one per app</text>
+<rect x="276" y="448" width="172" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="276" y="448" width="172" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<text x="362.0" y="477.0" fill="#2d3142" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">dump</text>
+<text x="362.0" y="497.0" fill="#4f5d75" font-size="12" font-weight="400" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">00:00 UTC</text>
+<rect x="512" y="448" width="172" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="512" y="448" width="172" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<text x="598.0" y="477.0" fill="#2d3142" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">backup</text>
+<text x="598.0" y="497.0" fill="#4f5d75" font-size="12" font-weight="400" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">01:00 UTC + files</text>
+<rect x="748" y="448" width="172" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="748" y="448" width="172" height="64" rx="6" fill="#2d3142" stroke="#2d3142" stroke-width="1" fill-opacity="0.03" stroke-opacity="0.45"/>
+<text x="834.0" y="477.0" fill="#2d3142" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">S3 bucket</text>
+<text x="834.0" y="497.0" fill="#4f5d75" font-size="12" font-weight="400" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">encrypted</text>
+<rect x="276" y="568" width="408" height="56" rx="6" fill="#f5f5f5"/>
+<rect x="276" y="568" width="408" height="56" rx="6" fill="#2d3142" stroke="#2d3142" stroke-width="1" fill-opacity="0.03" stroke-opacity="0.45"/>
+<text x="480.0" y="593.0" fill="#2d3142" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Healthchecks</text>
+<text x="480.0" y="613.0" fill="#4f5d75" font-size="12" font-weight="400" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">alerts you when one fails or stays silent</text>
+</svg>
