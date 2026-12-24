@@ -40,9 +40,10 @@ Three rules hold it together:
 - **Every product is its own compose project, with its own Postgres** (and Redis, if it needs
   one). `cd kaneo && docker compose up -d` works with nothing else running.
 - **Products meet only at three points**: `wakeel_proxy`, where traefik reaches them;
-  `wakeel_data`, where Metabase reads them as a read-only login; and the volumes `backup/` lists,
-  which it sends to the bucket. Each project declares the networks and volumes by name, so
-  whichever starts first makes them.
+  `wakeel_data`, where Metabase reads them through a
+  [read-only login](#reading-every-product-in-metabase); and the volumes `backup/` lists, which it
+  sends to the bucket. Each project declares the networks and volumes by name, so whichever starts
+  first makes them.
 - **Only traefik publishes ports**, 80 and 443. Every hostname comes through it, with TLS.
 
 This is how a visit, a secret and each night's backup travel through it:
@@ -166,6 +167,47 @@ enable each workflow that Claude may run or edit.
 
 Claude on the web connects from Anthropic's cloud, so these hostnames must be reachable from the
 internet.
+
+## Reading every product in Metabase
+
+Metabase reads Kaneo, Outline, Twenty and n8n through a login that can read every table and change
+nothing. Each product has its own Postgres, so do the first two steps once for each of the four.
+This is Kaneo; for the others, put the folder's name wherever `kaneo` appears.
+
+1. **Make the login.** Open the product's database:
+
+   ```sh
+   docker exec -it kaneo-postgres psql -U kaneo
+   ```
+
+   Then run this, with a password from `openssl rand -hex 32`:
+
+   ```sql
+   CREATE ROLE metabase_reader LOGIN PASSWORD 'change-me';
+   GRANT pg_read_all_data TO metabase_reader;
+   ```
+
+   It covers tables the product adds later too.
+
+2. **Connect Metabase** to it, at **Admin > Databases > Add a database**:
+
+   | Field | Value |
+   |---|---|
+   | Database type | PostgreSQL |
+   | Display name | Kaneo |
+   | Host | `kaneo-postgres` |
+   | Port | `5432` |
+   | Database name | `kaneo` |
+   | Username | `metabase_reader` |
+   | Password | the one you made |
+
+   Leave the rest as it is.
+
+3. **Let only people you trust write queries.** The login also reads the tables that hold sign-ins,
+   and a session token copied from Kaneo's database signs in as that person. Metabase lets every
+   account query a new database, so at **Admin > Permissions > Data > All Users**, set **Create
+   queries** to **No** for all four. Everyone can still open the reports made for them, and
+   Metabase's admins can still query everything.
 
 ## Before going live
 
