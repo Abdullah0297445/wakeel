@@ -30,24 +30,10 @@ here.
 
 ## The shape
 
-```mermaid
-flowchart LR
-  subgraph wakeel["Wakeel: one compose project per folder"]
-    proxy["traefik"]
-    infisical["infisical + postgres + redis + dump"]
-    kaneo["kaneo + postgres + dump"]
-    outline["outline + postgres + redis + dump"]
-    twenty["twenty + worker + postgres + redis + dump"]
-    n8n["n8n + runners + postgres + dump"]
-    metabase["metabase + postgres + dump"]
-    backup["backup"]
-  end
-  bucket[("S3 bucket, restic repository")]
-  proxy -- wakeel_proxy --> infisical & kaneo & outline & twenty & n8n & metabase
-  kaneo & outline & twenty & n8n -. "wakeel_data, read only" .-> metabase
-  infisical & kaneo & outline & twenty & n8n & metabase -- "dumps and files" --> backup
-  backup --> bucket
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="diagrams/stack-dark.svg">
+  <img src="diagrams/stack.svg" alt="Traefik is the only way in to Kaneo, Outline, Twenty, n8n, Metabase and Infisical, each with its own Postgres. Metabase reads the first four over wakeel_data. Backup sends every project's dumps and files to an S3 bucket and reports to Healthchecks.">
+</picture>
 
 Three rules hold it together:
 
@@ -58,6 +44,13 @@ Three rules hold it together:
   which it sends to the bucket. Each project declares the networks and volumes by name, so
   whichever starts first makes them.
 - **Only traefik publishes ports**, 80 and 443. Every hostname comes through it, with TLS.
+
+This is how a visit, a secret and each night's backup travel through it:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="diagrams/journeys-dark.svg">
+  <img src="diagrams/journeys.svg" alt="A visit goes through Traefik to an app, and Metabase reads the app's database. bin/up turns the secrets in Parameter Store and Infisical into each project's .env, then starts it. Each night every Postgres is dumped, backup sends the dumps to an S3 bucket, and both report to Healthchecks.">
+</picture>
 
 ## Before you start
 
@@ -315,6 +308,7 @@ wakeel/
   kaneo/ outline/ twenty/ n8n/ metabase/   one product each: compose.yml, .env.example
   backup/                                  sends every product's dumps and files to S3: compose.yml, profiles.yaml, .env.example
   activitywatch/                           installers for laptops, not a compose project
+  diagrams/                                the pictures in this README
   bin/up                                   fills every .env and starts every product
 ```
 
