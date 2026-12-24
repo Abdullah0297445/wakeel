@@ -183,9 +183,17 @@ The products run as they are, but a few choices are the owner's:
 - **Kaneo keeps attachments only in an S3 bucket**, never on a volume. Until `KANEO_S3_*` is set
   nobody can attach a file, and wakeel does not back that bucket up.
 - **Twenty's workspace invite link is on by default.** Turn it off once the team is in.
+- **Signing in to Outline.** It has no passwords, so set a provider or SMTP before the first account.
+  It takes Microsoft, Google Workspace and one OpenID Connect provider, and shows a button for each
+  one set in its `.env`. Register Outline with the provider under
+  `https://docs.example.com/auth/azure.callback`, `/auth/google.callback` or `/auth/oidc.callback`.
+  `OUTLINE_OIDC_DISCOVERY_URL` is the same address as Kaneo's.
+- **Who can join Outline.** With a provider open to anyone, such as gitlab.com, so is Outline, until
+  you set **Allowed domains** or **Require invites** in its settings.
 - **Microsoft sign-in, if you use it.** Outline uses a single-tenant Entra app, Twenty needs a
-  multitenant one, and Kaneo reaches Entra through its custom OpenID Connect slot. Each client
-  secret expires: put its date in a calendar.
+  multitenant one, and Kaneo reaches Entra through its custom OpenID Connect slot. Outline's own
+  slot is not for Entra: it refuses the people you invited. Each client secret expires: put its
+  date in a calendar.
 - **A `TZ` exported in your shell beats the one in `.env`**, as compose always does. Run `bin/up`
   from a shell without it, or set it to what you mean.
 
